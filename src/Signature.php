@@ -66,12 +66,15 @@ final class Signature
      */
     public static function stateStatus(array $state, string $configured): string
     {
-        if ($configured === '') {
-            return 'current';
-        }
         $fingerprint = $state['configured_fingerprint'] ?? null;
         if (is_string($fingerprint)) {
             return hash_equals($fingerprint, self::fingerprint($configured)) ? 'current' : 'revoked';
+        }
+        // No fingerprint means a 1.0.0/1.0.1 rotation. With nothing configured to
+        // compare it against we cannot show the state belongs to this site, so it
+        // fails closed rather than keeping a possibly leaked secret alive.
+        if ($configured === '') {
+            return 'unknown';
         }
         $chain = array_filter([$state['secret'] ?? null, $state['previous'] ?? null], 'is_string');
         foreach ($chain as $secret) {
