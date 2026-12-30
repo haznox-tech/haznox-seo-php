@@ -49,7 +49,11 @@ final class Client
         $configured = $secret ?? (string) getenv('HAZNOX_SITE_SECRET');
         $state = $store?->getSecretState();
         // A changed HAZNOX_SITE_SECRET revokes the rotated secret here too (see Handler::secrets()).
-        $secret = ($state !== null && !Signature::stateRevoked($state, $configured)) ? (string) $state['secret'] : $configured;
+        $status = $state === null ? 'revoked' : Signature::stateStatus($state, $configured);
+        if ($status === 'unknown') {
+            throw new RuntimeException("The stored Haznox secret doesn't match HAZNOX_SITE_SECRET. Clear it and pair again (see the README).");
+        }
+        $secret = ($state !== null && $status === 'current') ? (string) $state['secret'] : $configured;
         $webhookUrl ??= getenv('HAZNOX_WEBHOOK_URL') ?: rtrim(getenv('HAZNOX_API_URL') ?: self::DEFAULT_API, '/') . '/api/v1/public/hcp/webhook';
         if ($siteId === '' || $secret === '') {
             throw new RuntimeException('HAZNOX_SITE_ID and HAZNOX_SITE_SECRET are required to send events.');

@@ -92,6 +92,17 @@ Haznox\Seo\Client::sendEvent(['event' => 'page.updated', 'url' => '/services/tee
 Haznox\Seo\Client::sendEvent(['event' => 'deploy.completed']);
 ```
 
+## Revoking access
+
+To revoke access (for example if the secret leaked): pair again for a new
+secret and put it in `HAZNOX_SITE_SECRET`. Changing that value discards every
+secret rotated in before it.
+
+Upgrading from 1.0.0 after Haznox rotated your secret: if your site then
+refuses Haznox, clear the stored secret
+(`DELETE FROM haznox_settings WHERE name = 'secret'`, with your table prefix)
+and pair again.
+
 ## Test and check
 
 ```bash

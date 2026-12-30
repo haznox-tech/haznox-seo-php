@@ -15,7 +15,7 @@ use Throwable;
 final class Handler
 {
     public const SDK = 'haznox/seo-php';
-    public const VERSION = '1.0.3';
+    public const VERSION = '1.0.4';
     public const WELL_KNOWN = '/.well-known/haznox-connect.json';
     public const FIELDS = ['title', 'description', 'robots', 'canonical', 'og_image', 'h1', 'intro', 'content', 'sections', 'faq', 'facts', 'cta', 'schema', 'internal_links'];
     public const CAPABILITIES = ['meta', 'h1', 'content', 'schema', 'media', 'redirects', '404_log', 'revalidate'];
@@ -151,13 +151,12 @@ final class Handler
     private function secrets(): array
     {
         $state = $this->store->getSecretState();
-        if ($state === null || Signature::stateRevoked($state, $this->secret)) {
+        $status = $state === null ? 'revoked' : Signature::stateStatus($state, $this->secret);
+        if ($status === 'revoked') {
             return self::strong([$this->secret]);
         }
-        if (!isset($state['configured_fingerprint']) && $this->secret !== '') {
-            // 1.0.0 state: adopt it under the current env secret, so changing that secret revokes it from now on.
-            $state['configured_fingerprint'] = Signature::fingerprint($this->secret);
-            $this->store->setSecretState($state);
+        if ($status === 'unknown') {
+            return [];
         }
         $list = [$state['secret']];
         if (isset($state['previous']) && ($state['previous_until'] ?? 0) > time()) {

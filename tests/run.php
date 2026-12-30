@@ -101,13 +101,16 @@ $revoked = new Handler($store, ['site_url' => 'https://example.com', 'site_id' =
 check('changed env secret revokes rotated secret', call($revoked, 'GET', '/health', null, [], $next)[0] === 401
     && call($revoked, 'GET', '/health', null, [], $secret)[0] === 401 && call($revoked, 'GET', '/health', null, [], $fresh)[0] === 200);
 $rotated = str_repeat('r', 40);
-$store->setSecretState(['secret' => $rotated, 'previous' => $fresh, 'previous_until' => 0]); // as written by 1.0.0
+$legacyState = ['secret' => $rotated, 'previous' => $fresh, 'previous_until' => 0]; // as written by 1.0.0
+$store->setSecretState($legacyState);
 check('1.0.0 state kept, not the env secret it replaced', call($revoked, 'GET', '/health', null, [], $fresh)[0] === 401
     && call($revoked, 'GET', '/health', null, [], $rotated)[0] === 200);
+check('1.0.0 state never written on read', $store->getSecretState() === $legacyState);
 $other = str_repeat('o', 40);
 $changed = new Handler($store, ['site_url' => 'https://example.com', 'site_id' => 'hs_test', 'secret' => $other]);
-check('adopted 1.0.0 state revoked by a changed env secret', call($changed, 'GET', '/health', null, [], $rotated)[0] === 401
-    && call($changed, 'GET', '/health', null, [], $other)[0] === 200);
+check('1.0.0 state with an unlinked env secret refuses both', call($changed, 'GET', '/health', null, [], $rotated)[0] === 401
+    && call($changed, 'GET', '/health', null, [], $other)[0] === 401);
+$store->setSecretState(['secret' => $other, 'configured_fingerprint' => Signature::fingerprint($other)]);
 $weakStore = new PdoStore(new PDO('sqlite::memory:'));
 $weakStore->migrate();
 $weak = new Handler($weakStore, ['site_url' => 'https://example.com', 'site_id' => 'hs_test', 'secret' => 'short']);

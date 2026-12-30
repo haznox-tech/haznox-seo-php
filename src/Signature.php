@@ -52,18 +52,34 @@ final class Signature
     public const MIN_SECRET_LENGTH = 32;
 
     /**
-     * Whether a rotated secret in the store has been revoked: the site's
-     * configured HAZNOX_SITE_SECRET differs from the one the state was written
-     * under. A state with no fingerprint (written by 1.0.0) is not revoked: the
-     * handler keeps its rotated secret and records the current fingerprint on
-     * first read, so the env secret Haznox rotated away from never comes back.
+     * How a stored rotated secret relates to the configured HAZNOX_SITE_SECRET:
+     * 'current' (written under it, or none is configured: use the rotated
+     * secret), 'revoked' (the owner changed it since: use only the configured
+     * secret) or 'unknown' (a 1.0.0 state with no fingerprint whose chain
+     * doesn't include the configured secret: refuse both until the owner
+     * clears the stored secret and pairs again). A 1.0.0 state is 'current'
+     * only when the configured secret is its own or its stored previous one,
+     * which proves they belong together. Never writes.
      *
      * @param array<string, mixed> $state
+     * @return 'current'|'revoked'|'unknown'
      */
-    public static function stateRevoked(array $state, string $configured): bool
+    public static function stateStatus(array $state, string $configured): string
     {
+        if ($configured === '') {
+            return 'current';
+        }
         $fingerprint = $state['configured_fingerprint'] ?? null;
-        return $configured !== '' && is_string($fingerprint) && !hash_equals($fingerprint, self::fingerprint($configured));
+        if (is_string($fingerprint)) {
+            return hash_equals($fingerprint, self::fingerprint($configured)) ? 'current' : 'revoked';
+        }
+        $chain = array_filter([$state['secret'] ?? null, $state['previous'] ?? null], 'is_string');
+        foreach ($chain as $secret) {
+            if (hash_equals($secret, $configured)) {
+                return 'current';
+            }
+        }
+        return 'unknown';
     }
 
     /**
