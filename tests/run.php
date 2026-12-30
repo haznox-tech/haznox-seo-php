@@ -100,6 +100,10 @@ $fresh = str_repeat('f', 40);
 $revoked = new Handler($store, ['site_url' => 'https://example.com', 'site_id' => 'hs_test', 'secret' => $fresh]);
 check('changed env secret revokes rotated secret', call($revoked, 'GET', '/health', null, [], $next)[0] === 401
     && call($revoked, 'GET', '/health', null, [], $secret)[0] === 401 && call($revoked, 'GET', '/health', null, [], $fresh)[0] === 200);
+$legacy = str_repeat('l', 40);
+$store->setSecretState(['secret' => $legacy]); // as written by 1.0.0
+check('state without fingerprint revoked once a secret is configured', call($revoked, 'GET', '/health', null, [], $legacy)[0] === 401
+    && call($revoked, 'GET', '/health', null, [], $fresh)[0] === 200);
 $metaOnly = new Handler($store, ['site_url' => 'https://example.com', 'site_id' => 'hs_test', 'secret' => $fresh, 'capabilities' => ['meta']]);
 $rev = call($metaOnly, 'GET', '/pages/services', null, [], $fresh)[1]['revision'];
 $blocked = true;

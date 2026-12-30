@@ -40,10 +40,10 @@ interface StoreInterface
     /** Record a nonce atomically; false when already seen inside the window. */
     public function useNonce(string $nonce, int $now, int $ttl): bool;
 
-    /** @return array{secret: string, previous?: string, previous_until?: int}|null */
+    /** @return array{secret: string, previous?: string, previous_until?: int, configured_fingerprint?: string}|null */
     public function getSecretState(): ?array;
 
-    /** @param array{secret: string, previous?: string, previous_until?: int} $state */
+    /** @param array{secret: string, previous?: string, previous_until?: int, configured_fingerprint?: string} $state */
     public function setSecretState(array $state): void;
 
     /** @return list<array{from: string, to: string, status: int}> */

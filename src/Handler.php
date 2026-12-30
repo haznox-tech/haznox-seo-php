@@ -15,7 +15,7 @@ use Throwable;
 final class Handler
 {
     public const SDK = 'haznox/seo-php';
-    public const VERSION = '1.0.1';
+    public const VERSION = '1.0.2';
     public const WELL_KNOWN = '/.well-known/haznox-connect.json';
     public const FIELDS = ['title', 'description', 'robots', 'canonical', 'og_image', 'h1', 'intro', 'content', 'sections', 'faq', 'facts', 'cta', 'schema', 'internal_links'];
     public const CAPABILITIES = ['meta', 'h1', 'content', 'schema', 'media', 'redirects', '404_log', 'revalidate'];
@@ -154,8 +154,7 @@ final class Handler
         if ($state === null) {
             return [$this->secret];
         }
-        $fingerprint = $state['configured_fingerprint'] ?? null;
-        if ($this->secret !== '' && is_string($fingerprint) && !hash_equals($fingerprint, hash('sha256', $this->secret))) {
+        if (Signature::stateRevoked($state, $this->secret)) {
             return [$this->secret];
         }
         $list = [$state['secret']];
@@ -227,11 +226,12 @@ final class Handler
             if (!is_string($secret) || strlen($secret) < 32) {
                 return $this->fail(400, 'bad_request', 'secret must be at least 32 characters.');
             }
-            $state = ['secret' => $secret, 'previous' => $this->secrets()[0], 'previous_until' => time() + self::PREVIOUS_SECRET_SECONDS];
-            if ($this->secret !== '') {
-                $state['configured_fingerprint'] = hash('sha256', $this->secret);
-            }
-            $this->store->setSecretState($state);
+            $this->store->setSecretState([
+                'secret' => $secret,
+                'previous' => $this->secrets()[0],
+                'previous_until' => time() + self::PREVIOUS_SECRET_SECONDS,
+                'configured_fingerprint' => Signature::fingerprint($this->secret),
+            ]);
             return Response::json(200, ['ok' => true]);
         }
         if ($head === 'redirects' && $id === null) {

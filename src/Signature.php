@@ -42,6 +42,27 @@ final class Signature
         ];
     }
 
+    /** sha256 hex of a configured site secret, stored with every rotated secret. */
+    public static function fingerprint(string $secret): string
+    {
+        return hash('sha256', $secret);
+    }
+
+    /**
+     * Whether a rotated secret in the store has been revoked: the site has a
+     * configured HAZNOX_SITE_SECRET that differs from the one the state was
+     * written under. A state with no fingerprint (written by 1.0.0, or while no
+     * secret was configured) counts as revoked as soon as a secret is
+     * configured: fail closed, so changing the env secret always revokes.
+     *
+     * @param array<string, mixed> $state
+     */
+    public static function stateRevoked(array $state, string $configured): bool
+    {
+        $fingerprint = $state['configured_fingerprint'] ?? null;
+        return $configured !== '' && !(is_string($fingerprint) && hash_equals($fingerprint, self::fingerprint($configured)));
+    }
+
     /**
      * @param list<string> $secrets current secret first, then a rotated-out one still in its grace period
      * @param array<string, string> $headers lower-cased header names
