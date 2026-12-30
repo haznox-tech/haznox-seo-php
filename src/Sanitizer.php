@@ -40,9 +40,22 @@ final class Sanitizer
         return $root === null ? self::escape(strip_tags($html)) : self::children($root);
     }
 
+    /**
+     * Plain text: strips all markup, including markup that only appears once
+     * entities are decoded (&lt;script&gt;). A "<" that could start a tag is
+     * dropped; "a < b" survives. Still escape on output: this is text, not HTML.
+     */
     public static function text(string $value): string
     {
-        return html_entity_decode(strip_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = $value;
+        for ($i = 0; $i < 5; $i++) {
+            $next = strip_tags(html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            if ($next === $text) {
+                break;
+            }
+            $text = $next;
+        }
+        return preg_replace('/<(?=[a-zA-Z!\/?])/', '', $text) ?? '';
     }
 
     public static function escape(string $value): string

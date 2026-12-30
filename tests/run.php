@@ -93,6 +93,23 @@ $next = str_repeat('n', 40);
 check('rotate', call($handler, 'POST', '/rotate', ['secret' => $next])[0] === 200);
 check('new secret works', call($handler, 'GET', '/health', null, [], $next)[0] === 200);
 check('previous secret in grace', call($handler, 'GET', '/health', null, [], $secret)[0] === 200);
+$takeover = call($handler, 'POST', '/rotate', ['secret' => str_repeat('x', 40)], [], $secret);
+check('rotated-out secret cannot rotate', $takeover[0] === 403 && $takeover[1]['code'] === 'stale_secret');
+check('takeover secret refused', call($handler, 'GET', '/health', null, [], str_repeat('x', 40))[0] === 401);
+$fresh = str_repeat('f', 40);
+$revoked = new Handler($store, ['site_url' => 'https://example.com', 'site_id' => 'hs_test', 'secret' => $fresh]);
+check('changed env secret revokes rotated secret', call($revoked, 'GET', '/health', null, [], $next)[0] === 401
+    && call($revoked, 'GET', '/health', null, [], $secret)[0] === 401 && call($revoked, 'GET', '/health', null, [], $fresh)[0] === 200);
+$metaOnly = new Handler($store, ['site_url' => 'https://example.com', 'site_id' => 'hs_test', 'secret' => $fresh, 'capabilities' => ['meta']]);
+$rev = call($metaOnly, 'GET', '/pages/services', null, [], $fresh)[1]['revision'];
+$blocked = true;
+foreach ([['intro' => 'x'], ['faq' => []], ['cta' => 'x'], ['internal_links' => []]] as $i => $f) {
+    $blocked = $blocked && call($metaOnly, 'PATCH', '/pages/services', ['base_revision' => $rev, 'fields' => $f], ['idempotency-key' => "cap$i"], $fresh)[0] === 403;
+}
+check('every field needs its capability', $blocked
+    && call($metaOnly, 'PATCH', '/pages/services', ['base_revision' => $rev, 'fields' => [], 'image_alts' => ['hero' => 'x']], ['idempotency-key' => 'capalt'], $fresh)[0] === 403);
+check('text strips encoded markup', Sanitizer::text('&lt;script&gt;alert(1)&lt;/script&gt;') === 'alert(1)'
+    && Sanitizer::text('&lt;img src=x onerror=alert(1)&gt;Hi') === 'Hi' && Sanitizer::text('<b>Tom &amp; Jerry</b> cost < 500') === 'Tom & Jerry cost < 500');
 
 $p = $store->getPageByPath('/services');
 $p['fields']['schema'] = [['@type' => 'Dentist', 'name' => '</script><x>']];

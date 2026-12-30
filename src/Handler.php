@@ -15,7 +15,7 @@ use Throwable;
 final class Handler
 {
     public const SDK = 'haznox/seo-php';
-    public const VERSION = '1.0.0';
+    public const VERSION = '1.0.1';
     public const WELL_KNOWN = '/.well-known/haznox-connect.json';
     public const FIELDS = ['title', 'description', 'robots', 'canonical', 'og_image', 'h1', 'intro', 'content', 'sections', 'faq', 'facts', 'cta', 'schema', 'internal_links'];
     public const CAPABILITIES = ['meta', 'h1', 'content', 'schema', 'media', 'redirects', '404_log', 'revalidate'];
@@ -99,7 +99,7 @@ final class Handler
         parse_str((string) parse_url($target, PHP_URL_QUERY), $query);
         $parts = array_values(array_map('rawurldecode', array_filter(explode('/', substr($path, strlen($this->basePath))), 'strlen')));
         try {
-            return $this->route($method, $parts, $query, $payload, $headers[Signature::IDEMPOTENCY] ?? null);
+            return $this->route($method, $parts, $query, $payload, $headers[Signature::IDEMPOTENCY] ?? null, (int) ($verdict['secret_index'] ?? -1));
         } catch (Throwable) {
             return $this->fail(500, 'internal', 'The site failed to handle the request.');
         }
@@ -141,11 +141,21 @@ final class Handler
         ];
     }
 
-    /** @return list<string> */
+    /**
+     * Secrets that may sign a request, current first. A rotated secret in the
+     * store wins, unless the owner has since changed HAZNOX_SITE_SECRET: that is
+     * how a compromised site revokes every secret rotated in.
+     *
+     * @return list<string>
+     */
     private function secrets(): array
     {
         $state = $this->store->getSecretState();
         if ($state === null) {
+            return [$this->secret];
+        }
+        $fingerprint = $state['configured_fingerprint'] ?? null;
+        if ($this->secret !== '' && is_string($fingerprint) && !hash_equals($fingerprint, hash('sha256', $this->secret))) {
             return [$this->secret];
         }
         $list = [$state['secret']];
@@ -175,7 +185,7 @@ final class Handler
      * @param array<string, mixed> $query
      * @param array<string, mixed> $payload
      */
-    private function route(string $method, array $parts, array $query, array $payload, ?string $key): Response
+    private function route(string $method, array $parts, array $query, array $payload, ?string $key, int $secretIndex = -1): Response
     {
         [$head, $id, $tail] = array_pad($parts, 3, null);
         if (count($parts) > 3) {
@@ -209,11 +219,19 @@ final class Handler
             return Response::json(200, ['ok' => true, 'paths' => $paths]);
         }
         if ($head === 'rotate' && $id === null && $method === 'POST') {
+            // Only the current secret may rotate: a rotated-out secret in its grace period can't install a new one.
+            if ($secretIndex !== 0) {
+                return $this->fail(403, 'stale_secret', 'Rotate with the current secret.');
+            }
             $secret = $payload['secret'] ?? null;
             if (!is_string($secret) || strlen($secret) < 32) {
                 return $this->fail(400, 'bad_request', 'secret must be at least 32 characters.');
             }
-            $this->store->setSecretState(['secret' => $secret, 'previous' => $this->secrets()[0], 'previous_until' => time() + self::PREVIOUS_SECRET_SECONDS]);
+            $state = ['secret' => $secret, 'previous' => $this->secrets()[0], 'previous_until' => time() + self::PREVIOUS_SECRET_SECONDS];
+            if ($this->secret !== '') {
+                $state['configured_fingerprint'] = hash('sha256', $this->secret);
+            }
+            $this->store->setSecretState($state);
             return Response::json(200, ['ok' => true]);
         }
         if ($head === 'redirects' && $id === null) {
@@ -301,9 +319,13 @@ final class Handler
         if ($locked !== []) {
             return $this->fail(423, 'locked_field', 'The site owner locked: ' . implode(', ', $locked), ['fields' => $locked]);
         }
-        foreach (array_keys($fields) as $name) {
-            $needed = in_array($name, self::META, true) ? 'meta' : $name;
-            if (in_array($needed, ['meta', 'h1', 'content', 'schema'], true) && !in_array($needed, $this->capabilities, true)) {
+        // Every field maps to an advertised capability, so nothing is writable by default.
+        $needed = array_map(static fn (string $name): string => in_array($name, self::META, true) ? 'meta' : (in_array($name, ['h1', 'schema'], true) ? $name : 'content'), array_map('strval', array_keys($fields)));
+        if ($alts !== []) {
+            $needed[] = 'media';
+        }
+        foreach (array_unique($needed) as $capability) {
+            if (!in_array($capability, $this->capabilities, true)) {
                 return $this->fail(403, 'capability_missing', "This site doesn't let Haznox change that field.");
             }
         }

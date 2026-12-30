@@ -45,7 +45,7 @@ final class Signature
     /**
      * @param list<string> $secrets current secret first, then a rotated-out one still in its grace period
      * @param array<string, string> $headers lower-cased header names
-     * @return array{ok: bool, reason: ?string, nonce: ?string}
+     * @return array{ok: bool, reason: ?string, nonce: ?string, secret_index?: int} secret_index 0 is the current secret
      */
     public static function verify(array $secrets, array $headers, string $method, string $target, string $body, ?int $now = null): array
     {
@@ -61,9 +61,9 @@ final class Signature
         if (strlen($nonce) > 128) {
             return ['ok' => false, 'reason' => 'bad_signature', 'nonce' => null];
         }
-        foreach ($secrets as $secret) {
+        foreach ($secrets as $index => $secret) {
             if ($secret !== '' && hash_equals(self::compute($secret, $ts, $nonce, $method, $target, $body), $given)) {
-                return ['ok' => true, 'reason' => null, 'nonce' => $nonce];
+                return ['ok' => true, 'reason' => null, 'nonce' => $nonce, 'secret_index' => $index];
             }
         }
         return ['ok' => false, 'reason' => 'bad_signature', 'nonce' => null];

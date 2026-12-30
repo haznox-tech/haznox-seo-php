@@ -37,7 +37,12 @@ final class Client
     public static function sendEvent(array $event, ?string $siteId = null, ?string $secret = null, ?string $webhookUrl = null, ?StoreInterface $store = null): void
     {
         $siteId ??= (string) getenv('HAZNOX_SITE_ID');
-        $secret = $store?->getSecretState()['secret'] ?? $secret ?? (string) getenv('HAZNOX_SITE_SECRET');
+        $configured = $secret ?? (string) getenv('HAZNOX_SITE_SECRET');
+        $state = $store?->getSecretState();
+        $fingerprint = $state['configured_fingerprint'] ?? null;
+        // A changed HAZNOX_SITE_SECRET revokes the rotated secret here too (see Handler::secrets()).
+        $revoked = $configured !== '' && is_string($fingerprint) && !hash_equals($fingerprint, hash('sha256', $configured));
+        $secret = ($state !== null && !$revoked) ? (string) $state['secret'] : $configured;
         $webhookUrl ??= getenv('HAZNOX_WEBHOOK_URL') ?: rtrim(getenv('HAZNOX_API_URL') ?: self::DEFAULT_API, '/') . '/api/v1/public/hcp/webhook';
         if ($siteId === '' || $secret === '') {
             throw new RuntimeException('HAZNOX_SITE_ID and HAZNOX_SITE_SECRET are required to send events.');
