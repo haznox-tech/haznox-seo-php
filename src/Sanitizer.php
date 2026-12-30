@@ -55,7 +55,7 @@ final class Sanitizer
             }
             $text = $next;
         }
-        return preg_replace('/<(?=[a-zA-Z!\/?])/', '', $text) ?? '';
+        return preg_replace('/<+(?=[a-zA-Z!\/?])/', '', $text) ?? '';
     }
 
     public static function escape(string $value): string

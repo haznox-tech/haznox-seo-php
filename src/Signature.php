@@ -48,19 +48,22 @@ final class Signature
         return hash('sha256', $secret);
     }
 
+    /** Shortest secret the SDK will sign or verify with; Haznox issues 43-character secrets. */
+    public const MIN_SECRET_LENGTH = 32;
+
     /**
-     * Whether a rotated secret in the store has been revoked: the site has a
-     * configured HAZNOX_SITE_SECRET that differs from the one the state was
-     * written under. A state with no fingerprint (written by 1.0.0, or while no
-     * secret was configured) counts as revoked as soon as a secret is
-     * configured: fail closed, so changing the env secret always revokes.
+     * Whether a rotated secret in the store has been revoked: the site's
+     * configured HAZNOX_SITE_SECRET differs from the one the state was written
+     * under. A state with no fingerprint (written by 1.0.0) is not revoked: the
+     * handler keeps its rotated secret and records the current fingerprint on
+     * first read, so the env secret Haznox rotated away from never comes back.
      *
      * @param array<string, mixed> $state
      */
     public static function stateRevoked(array $state, string $configured): bool
     {
         $fingerprint = $state['configured_fingerprint'] ?? null;
-        return $configured !== '' && !(is_string($fingerprint) && hash_equals($fingerprint, self::fingerprint($configured)));
+        return $configured !== '' && is_string($fingerprint) && !hash_equals($fingerprint, self::fingerprint($configured));
     }
 
     /**

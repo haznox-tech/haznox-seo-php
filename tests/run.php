@@ -100,18 +100,31 @@ $fresh = str_repeat('f', 40);
 $revoked = new Handler($store, ['site_url' => 'https://example.com', 'site_id' => 'hs_test', 'secret' => $fresh]);
 check('changed env secret revokes rotated secret', call($revoked, 'GET', '/health', null, [], $next)[0] === 401
     && call($revoked, 'GET', '/health', null, [], $secret)[0] === 401 && call($revoked, 'GET', '/health', null, [], $fresh)[0] === 200);
-$legacy = str_repeat('l', 40);
-$store->setSecretState(['secret' => $legacy]); // as written by 1.0.0
-check('state without fingerprint revoked once a secret is configured', call($revoked, 'GET', '/health', null, [], $legacy)[0] === 401
-    && call($revoked, 'GET', '/health', null, [], $fresh)[0] === 200);
-$metaOnly = new Handler($store, ['site_url' => 'https://example.com', 'site_id' => 'hs_test', 'secret' => $fresh, 'capabilities' => ['meta']]);
-$rev = call($metaOnly, 'GET', '/pages/services', null, [], $fresh)[1]['revision'];
+$rotated = str_repeat('r', 40);
+$store->setSecretState(['secret' => $rotated, 'previous' => $fresh, 'previous_until' => 0]); // as written by 1.0.0
+check('1.0.0 state kept, not the env secret it replaced', call($revoked, 'GET', '/health', null, [], $fresh)[0] === 401
+    && call($revoked, 'GET', '/health', null, [], $rotated)[0] === 200);
+$other = str_repeat('o', 40);
+$changed = new Handler($store, ['site_url' => 'https://example.com', 'site_id' => 'hs_test', 'secret' => $other]);
+check('adopted 1.0.0 state revoked by a changed env secret', call($changed, 'GET', '/health', null, [], $rotated)[0] === 401
+    && call($changed, 'GET', '/health', null, [], $other)[0] === 200);
+$weakStore = new PdoStore(new PDO('sqlite::memory:'));
+$weakStore->migrate();
+$weak = new Handler($weakStore, ['site_url' => 'https://example.com', 'site_id' => 'hs_test', 'secret' => 'short']);
+check('short secret never signs in', call($weak, 'GET', '/health', null, [], 'short')[0] === 401);
+$tricky = true;
+foreach (['<<svg onload=x', '&lt;&lt;img src=x onerror=alert(1)', '<<<script>x', '&lt;<&lt;svg/onload=x'] as $input) {
+    $tricky = $tricky && !preg_match('/<[a-zA-Z!\/?]/', Sanitizer::text($input));
+}
+check('repeated < never opens a tag', $tricky);
+$metaOnly = new Handler($store, ['site_url' => 'https://example.com', 'site_id' => 'hs_test', 'secret' => $other, 'capabilities' => ['meta']]);
+$rev = call($metaOnly, 'GET', '/pages/services', null, [], $other)[1]['revision'];
 $blocked = true;
 foreach ([['intro' => 'x'], ['faq' => []], ['cta' => 'x'], ['internal_links' => []]] as $i => $f) {
-    $blocked = $blocked && call($metaOnly, 'PATCH', '/pages/services', ['base_revision' => $rev, 'fields' => $f], ['idempotency-key' => "cap$i"], $fresh)[0] === 403;
+    $blocked = $blocked && call($metaOnly, 'PATCH', '/pages/services', ['base_revision' => $rev, 'fields' => $f], ['idempotency-key' => "cap$i"], $other)[0] === 403;
 }
 check('every field needs its capability', $blocked
-    && call($metaOnly, 'PATCH', '/pages/services', ['base_revision' => $rev, 'fields' => [], 'image_alts' => ['hero' => 'x']], ['idempotency-key' => 'capalt'], $fresh)[0] === 403);
+    && call($metaOnly, 'PATCH', '/pages/services', ['base_revision' => $rev, 'fields' => [], 'image_alts' => ['hero' => 'x']], ['idempotency-key' => 'capalt'], $other)[0] === 403);
 check('text strips encoded markup', Sanitizer::text('&lt;script&gt;alert(1)&lt;/script&gt;') === 'alert(1)'
     && Sanitizer::text('&lt;img src=x onerror=alert(1)&gt;Hi') === 'Hi' && Sanitizer::text('<b>Tom &amp; Jerry</b> cost < 500') === 'Tom & Jerry cost < 500');
 

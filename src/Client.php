@@ -22,11 +22,20 @@ final class Client
         $body = json_encode(['code' => $code, 'site_url' => $siteUrl, 'base_path' => $basePath, 'stack' => $stack], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         [$status, $response] = self::post($api . '/api/v1/public/hcp/pair', $body, []);
         $data = json_decode($response, true);
-        if ($status !== 200 || !is_array($data) || !isset($data['site_id'], $data['secret'])) {
-            $detail = is_array($data) ? ($data['detail'] ?? $data['message'] ?? null) : null;
+        if ($status !== 200 || !is_array($data)) {
+            $error = is_array($data) && is_array($data['error'] ?? null) ? ($data['error']['message'] ?? null) : null;
+            $detail = $error ?? (is_array($data) ? ($data['detail'] ?? $data['message'] ?? null) : null);
             throw new RuntimeException('Pairing failed: ' . (is_string($detail) ? $detail : 'HTTP ' . $status));
         }
-        return ['site_id' => (string) $data['site_id'], 'secret' => (string) $data['secret'], 'webhook_url' => (string) ($data['webhook_url'] ?? '')];
+        $field = static function (string $name, int $min = 1) use ($data): string {
+            $value = $data[$name] ?? null;
+            // Single-line, printable: these values go straight into a config file.
+            if (!is_string($value) || strlen($value) < $min || preg_match('/[\s\x00-\x1f\x7f]/', $value)) {
+                throw new RuntimeException("Pairing failed: Haznox sent an invalid {$name}. Try again with a new pairing code.");
+            }
+            return $value;
+        };
+        return ['site_id' => $field('site_id'), 'secret' => $field('secret', Signature::MIN_SECRET_LENGTH), 'webhook_url' => $field('webhook_url')];
     }
 
     /**
