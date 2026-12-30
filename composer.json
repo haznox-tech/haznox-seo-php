@@ -1,0 +1,10 @@
+{
+  "name": "haznox/seo-php",
+  "description": "Haznox Connect Protocol (HCP v1) server for PHP and Laravel sites: lets Haznox SEO AI safely improve your pages.",
+  "type": "library",
+  "license": "MIT",
+  "require": { "php": ">=8.1", "ext-dom": "*", "ext-json": "*", "ext-pdo": "*" },
+  "autoload": { "psr-4": { "Haznox\\Seo\\": "src/" } },
+  "scripts": { "test": "php tests/run.php" },
+  "extra": { "laravel": { "providers": ["Haznox\\Seo\\Laravel\\HaznoxServiceProvider"] } }
+}
